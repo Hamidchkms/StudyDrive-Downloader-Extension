@@ -1,98 +1,127 @@
 
 (function() {
     const urlPattern = /^https:\/\/www\.studydrive\.net\/[a-z]{2}\/doc\//i;
-    if (urlPattern.test(window.location.href)) {
-        const newButton = createButton();
 
-        document.body.appendChild(newButton);
+    // StudyDrive only delivers a preview ("teaser") here, which is often shorter
+    // than the document. The button says how many pages the file really has.
+    const button = createButton();
 
-        function createButton() {
-            const button = document.createElement('button');
-            button.className = 'dnbtn';
-            button.style.backgroundColor = 'green';
-            button.style.color = 'white';
-            button.style.padding = '15px';
-            button.style.border = 'none';
-            button.style.cursor = 'pointer';
-            button.style.position = 'fixed';
-            button.style.bottom = '20px';
-            button.style.right = '20px';
-            button.style.zIndex = '1000';
-            button.style.transition = 'transform 0.3s ease-in-out';
+    // StudyDrive can switch pages without reloading, and then this script does not
+    // run again. So keep checking the address and show or hide the button.
+    let currentUrl = null;
+    function updateButton() {
+        if (window.location.href !== currentUrl) {
+            currentUrl = window.location.href;
+            button.textContent = 'Vorschau herunterladen';
+        }
+        if (!urlPattern.test(currentUrl)) {
+            button.remove();
+        } else if (!button.isConnected) {
+            document.body.appendChild(button);
+        }
+    }
+    updateButton();
+    setInterval(updateButton, 500);
 
-            const buttonText = document.createElement('span');
-            buttonText.textContent = 'Download Document';
-            button.appendChild(buttonText);
+    button.addEventListener('mouseenter', function() {
+        button.style.transform = 'scale(1.1)';
+    });
 
-           
-            return button;
+    button.addEventListener('mouseleave', function() {
+        button.style.transform = 'scale(1)';
+    });
+
+    button.addEventListener('click', async function() {
+        button.disabled = true;
+        button.textContent = 'Lädt …';
+        try {
+            const preview = await loadPreview();
+            downloadFile(preview.blob, preview.fileName);
+            button.textContent = 'Gespeichert: ' + preview.description;
+        } catch (error) {
+            console.error('[StudyDrive Download]', error);
+            button.textContent = 'Fehler: ' + error.message;
+        }
+        button.disabled = false;
+    });
+
+    function createButton() {
+        const button = document.createElement('button');
+        button.id = 'sd-preview-button';
+        button.textContent = 'Vorschau herunterladen';
+        const styles = {
+            display: 'block',
+            visibility: 'visible',
+            opacity: '1',
+            'background-color': 'green',
+            color: 'white',
+            padding: '15px',
+            border: 'none',
+            cursor: 'pointer',
+            position: 'fixed',
+            bottom: '20px',
+            right: '20px',
+            'z-index': '2147483647',
+            transition: 'transform 0.3s ease-in-out'
+        };
+        for (const [name, value] of Object.entries(styles)) {
+            button.style.setProperty(name, value, 'important');
+        }
+        return button;
+    }
+
+    async function loadPreview() {
+        const html = await (await fetchOk(window.location.href)).text();
+
+        const link = readValue(html, 'file_preview');
+        if (!link) {
+            throw new Error('keine Vorschau gefunden');
         }
 
-        newButton.addEventListener('mouseenter', function() {
-            newButton.style.transform = 'scale(1.1)';
-        });
+        const blob = await (await fetchOk(link)).blob();
+        const pages = countPages(await blob.text());
+        const total = Number(readValue(html, 'number_of_pages'));
+        const complete = pages > 0 && total > 0 && pages >= total;
 
-        newButton.addEventListener('mouseleave', function() {
-            newButton.style.transform = 'scale(1)';
-        });
-
-        newButton.addEventListener('click', async function() {
-            console.log('Download button clicked');
-
-            const result = await fetch(window.location.href);
-            const html = await result.text();
-
-            const parsedLink = getDownloadLink(html);
-            if (!parsedLink) {
-                console.error('[StudyDrive Download] Download link not found');
-                return;
-            }
-
-            const fileName = getFileName(html);
-            if (!fileName) {
-                console.error('[StudyDrive Download] File Extension not supported');
-                return;
-            }
-
-            const downloadResult = await fetch(parsedLink);
-            const blob = await downloadResult.blob();
-            downloadFile(blob, fileName);
-        });
-
-        function getDownloadLink(html) {
-            const linkMatch = /"file_preview":("[^"]*")/.exec(html);
-            if (!linkMatch) {
-                return null;
-            }
-            return JSON.parse(linkMatch[1]);
+        let description = 'Vorschau';
+        if (complete) {
+            description = 'alle ' + total + ' Seiten';
+        } else if (pages > 0 && total > 0) {
+            description = 'nur ' + pages + ' von ' + total + ' Seiten';
         }
 
-        function getFileName(html) {
-            const fileNameMatch = /"filename":("[^"]*")/.exec(html);
-            if (!fileNameMatch) {
-                return "preview.pdf";
-            }
-            let fileName = JSON.parse(fileNameMatch[1]);
+        // The preview is always a PDF, whatever the type of the original file.
+        const baseName = (readValue(html, 'filename') || 'document').replace(/\.[a-z0-9]{1,5}$/i, '');
+        const fileName = baseName + (complete ? '' : ' (Vorschau)') + '.pdf';
 
-            // this removes file extension docx and adds pdf file extension.
-            if (fileName.endsWith('.docx')) {
-                fileName = fileName.slice(0, -5) + '.pdf';
-            }
+        return { blob, fileName, description };
+    }
 
-            // this is to ensure only pdfs are downloaded.
-            if (!fileName.endsWith('.pdf')) {
-                return null;
-            }
-
-            return fileName;
+    async function fetchOk(url) {
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error('Server antwortet mit ' + response.status);
         }
+        return response;
+    }
 
-        function downloadFile(blob, fileName) {
-            var link = document.createElement('a');
-            link.download = fileName;
-            link.href = window.URL.createObjectURL(blob);
-            link.target = "_blank";
-            link.click();
-        }
+    // Reads a string or number from the document data embedded in the page.
+    function readValue(html, key) {
+        const match = new RegExp('"' + key + '":("(?:[^"\\\\]|\\\\.)*"|\\d+)').exec(html);
+        return match ? JSON.parse(match[1]) : null;
+    }
+
+    function countPages(pdfText) {
+        return (pdfText.match(/\/Type\s*\/Page(?![s\w])/g) || []).length;
+    }
+
+    function downloadFile(blob, fileName) {
+        const link = document.createElement('a');
+        link.download = fileName;
+        link.href = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+        link.click();
+        setTimeout(function() {
+            window.URL.revokeObjectURL(link.href);
+        }, 10000);
     }
 })();

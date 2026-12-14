@@ -1,7 +1,10 @@
-# StudyDrive Downloader for free without premium⭐
+# StudyDrive Preview Downloader
+
+> **Note:** The extension saves only the preview that StudyDrive delivers with the page. For many documents this is just a few pages, not the full file. The button shows how many pages were saved.
+
 # Installation Guide for StudyDrive Downloader Extension
 
-This Chrome extension allows you to download documents from StudyDrive.
+This Chrome extension saves the preview of a StudyDrive document as a PDF.
 
 ## Installation Steps
 
@@ -31,7 +34,7 @@ This Chrome extension allows you to download documents from StudyDrive.
 5. **Using the Extension**
 
     - Open any page on StudyDrive where a document is located.
-    - Click on the newly added download icon to download the document.
+    - Click "Vorschau herunterladen" at the bottom right to save the preview.
 ![8](https://github.com/Hamidchkms/StudyDrive-Downloader-Extension/assets/85966772/72cb1286-977a-44eb-99f9-9bd9b16cfd61)
 
 That's it! The extension is now installed and ready to use.
