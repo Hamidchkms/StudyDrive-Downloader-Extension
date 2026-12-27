@@ -55,15 +55,14 @@ export default defineContentScript({
         const parsedLink = getDownloadLink(html);
         const fileName = getFileName(html);
 
-        const newData: DocumentData | null =
-          parsedLink && fileName
-            ? {
-                downloadLink: parsedLink,
-                fileName,
-                url: window.location.href,
-                timestamp: Date.now(),
-              }
-            : null;
+        const newData: DocumentData | null = parsedLink
+          ? {
+              downloadLink: parsedLink,
+              fileName,
+              url: window.location.href,
+              timestamp: Date.now(),
+            }
+          : null;
 
         // Only send updates when data has changed
         const hasChanged =
@@ -136,24 +135,20 @@ export default defineContentScript({
       return JSON.parse(linkMatch[1]);
     }
 
-    function getFileName(html: string): string | null {
-      const fileNameMatch = /"filename":("[^"]*")/.exec(html);
+    function getFileName(html: string): string {
+      const fileNameMatch = /"filename":("(?:[^"\\]|\\.)*")/.exec(html);
       if (!fileNameMatch) {
         return 'preview.pdf';
       }
-      let fileName: string = JSON.parse(fileNameMatch[1]);
+      const fileName: string = JSON.parse(fileNameMatch[1]).trim();
 
-      // Remove the .docx extension and treat it as a .pdf.
-      if (fileName.endsWith('.docx')) {
-        fileName = fileName.slice(0, -5) + '.pdf';
-      }
-
-      // Ensure only PDFs are downloaded.
-      if (!fileName.endsWith('.pdf')) {
-        return null;
-      }
-
-      return fileName;
+      // StudyDrive serves the preview as a PDF whatever the original format,
+      // and some names have no extension at all, so always save as .pdf.
+      const baseName = fileName.replace(
+        /\.(pdf|docx?|pptx?|xlsx?|odt|odp|ods|rtf|txt)$/i,
+        '',
+      );
+      return `${baseName || 'preview'}.pdf`;
     }
 
     function downloadFile(blob: Blob, fileName: string) {
